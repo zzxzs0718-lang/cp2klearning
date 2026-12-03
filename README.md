@@ -1,5 +1,9 @@
 # CP2K 学习手册
 
+[![在线版](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E7%89%88-GitHub%20Pages-2ea44f)](https://zzxzs0718-lang.github.io/cp2klearning/)
+[![离线](https://img.shields.io/badge/%E7%A6%BB%E7%BA%BF-%E5%8F%8C%E5%87%BB%20index.html-lightgrey)](https://github.com/zzxzs0718-lang/cp2klearning)
+
+
 把 CP2K 从「装不上、写不对、跑不出」带到能独立完成一项发表级计算：17 章中文课程、139 个小节、135 段可运行代码，配 5 个交互工具、3402 条关键词速查和 3093 页官方手册索引。全部离线，双击即读。
 
 课程主线来自《AIMD 与 CP2K》讲义 1–5 与配套练习；每个参数、默认值和语法边界都逐条对照 [CP2K 官方手册（trunk）](https://manual.cp2k.org/trunk/index.html)——手册的 3093 个页面已全量抓取进站，正文里每个论断都能回到原页。
