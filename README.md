@@ -2,6 +2,7 @@
 
 [![在线版](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E7%89%88-GitHub%20Pages-2ea44f)](https://zzxzs0718-lang.github.io/cp2klearning/)
 [![离线](https://img.shields.io/badge/%E7%A6%BB%E7%BA%BF-%E5%8F%8C%E5%87%BB%20index.html-lightgrey)](https://github.com/zzxzs0718-lang/cp2klearning)
+![license](https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-lightgrey)
 
 
 把 CP2K 从「装不上、写不对、跑不出」带到能独立完成一项发表级计算：17 章中文课程、139 个小节、135 段可运行代码，配 5 个交互工具、3402 条关键词速查和 3093 页官方手册索引。全部离线，双击即读。
@@ -99,3 +100,9 @@ node _build/check.js
 - 站点代码（HTML/CSS/JS、抓取与构建脚本）：可自由用于学习与教学。
 - CP2K 本身是 GPLv2 开源软件，使用时遵守其许可。
 - 本站与 CP2K 项目无隶属关系。
+
+## 许可
+
+本站内容（文字、图表、代码示例）采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 许可：
+**署名 · 非商业性使用 · 相同方式共享**。完整法律文本见 `LICENSE`。
+
