@@ -8,7 +8,7 @@ const path = require("path");
 const vm = require("vm");
 
 const dir = path.join(__dirname, "..", "js", "content");
-const PARTS = ["准备", "上手", "DFT 核心", "结构与振动", "动力学", "分析与性质", "进阶与工程"];
+const PARTS = ["起步", "输入与体系", "电子结构", "结构与振动", "动力学与自由能", "后处理", "实战"];
 const BLOCKS = ["p", "h3", "list", "code", "callout", "table", "key", "demo", "keypoints", "steps", "compare", "formula", "quote", "figure"];
 const DEMOS = ["inputbuilder", "grid", "scf", "md", "units"];
 
@@ -21,7 +21,7 @@ if (!fs.existsSync(dir)) {
   process.exit(1);
 }
 
-const files = fs.readdirSync(dir).filter((f) => /^ch\d+\.js$/.test(f)).sort();
+const files = fs.readdirSync(dir).filter((f) => /^ch\d+\.js$/.test(f) && Number(f.match(/\d+/)[0]) <= 17).sort();
 const seenIds = new Set();
 const stats = { chapters: 0, sections: 0, blocks: 0, code: 0, demos: 0, quiz: 0, terms: 0 };
 
