@@ -36,7 +36,7 @@
           },
           {
             type: "p",
-            text: "本章的写法统一：先给出能直接贴进终端的命令或输入，再解释每个参数在改什么。所有 shell 命令在 pwsh 与 bash 下通用，只有路径分隔符要按系统改。VMD 那几行属于 VMD 的 Tk Console（菜单 Extensions → Tk Console），不能粘到系统终端里。"
+            text: "本章的写法统一：先给出能直接贴进终端的命令或输入，再解释每个参数在改什么。shell 示例按 Bash 编写；PowerShell 中如 grep、重定向等需按环境替换。VMD 那几行属于 VMD 的 Tk Console（菜单 Extensions → Tk Console），不能粘到系统终端里。"
           },
           {
             type: "p",
@@ -124,7 +124,7 @@
           },
           {
             type: "p",
-            text: "下半是运动部分。NVT 加 Nosé–Hoover 是 AIMD 里用得最多的一种组合；`TIMECON` 是热浴与体系交换能量的时间常数，单位写 `[wavenumber_t]`，数值越大耦合越弱。步长 0.5 fs 的来历是：水 O–H 伸缩在 3300–3600 cm⁻¹，周期约 10 fs，取周期的 1/20。"
+            text: "下半是运动部分。NVT 加 Nosé–Hoover 是 AIMD 里用得最多的一种组合；`TIMECON` 是热浴与体系交换能量的时间常数，默认单位 fs；下面 `TIMECON 1000` 表示 1000 fs。如需其他单位必须显式标注，不能把波数与时间的数值直接互换。步长 0.5 fs 的来历是：水 O–H 伸缩在 3300–3600 cm⁻¹，周期约 10 fs，取周期的 1/20。"
           },
           {
             type: "code",
@@ -155,7 +155,7 @@
           { type: "h3", text: "打印开关与磁盘预算" },
           {
             type: "p",
-            text: "`&EACH MD 5` 的意思是每 5 个 MD 步写一帧。步长 0.5 fs 时一帧 2.5 fs，上面那个 40000 步的输入正好 8000 帧、20 ps。想要自带晶胞的格式，把 FORMAT 换成 PDB，VMD 直接读得懂；想要 ASE、OVITO 认的格式用 EXTXYZ，手册对它的说明是 including cell information。"
+            text: "`&EACH MD 5` 的意思是每 5 个 MD 步写一帧。步长 0.5 fs 时一帧 2.5 fs，上面 40000 步对应 20 ps，约 8000 个输出间隔；初始帧、续算边界与 ADD_LAST 会影响实际帧数，须读 XYZ 头与步号确认。想要自带晶胞的格式，把 FORMAT 换成 PDB，VMD 直接读得懂；想要 ASE、OVITO 读取含晶胞信息的格式可用 EXTXYZ；配套转换脚本按普通 XMOL 编写，因此下面使用 XMOL 并同频打印 CELL。"
           },
           {
             type: "code",
@@ -163,20 +163,25 @@
             title: "&MOTION%&PRINT：轨迹、速度、restart 一起开",
             text: `&MOTION
   &PRINT
-    &TRAJECTORY
-      FORMAT EXTXYZ
+    &TRAJECTORY ON
+      FORMAT XMOL
       FILENAME h2o_traj
       &EACH
         MD 5
       &END EACH
     &END TRAJECTORY
-    &VELOCITIES
+    &VELOCITIES ON
       FORMAT XYZ
       &EACH
         MD 5
       &END EACH
     &END VELOCITIES
-    &RESTART_HISTORY
+    &CELL ON
+      &EACH
+        MD 5
+      &END EACH
+    &END CELL
+    &RESTART_HISTORY ON
       &EACH
         MD 500
       &END EACH
@@ -189,7 +194,8 @@
             head: ["文件名", "内容", "什么时候看它"],
             rows: [
               ["cp2k-pos-1.xyz", "每帧坐标，默认 XMOL 格式", "RDF、MSD、VMD 看动画"],
-              ["cp2k-vel-1.xyz", "每帧速度", "VACF、动能分解"],
+              ["cp2k-vel-1.xyz", "每帧速度（默认 bohr/原子单位时间）", "VACF、动能分解"],
+              ["cp2k-1.cell", "每帧晶胞（与轨迹按步号对齐）", "周期性分析与格式转换"],
               ["cp2k-1.ener", "每步的 Kin.、Temp、Pot.、Cons Qty", "判断平衡、检查能量漂移"],
               ["cp2k-1.restart", "最新一次续算文件", "中断后接着跑"],
               ["cp2k-1_****.restart", "按 RESTART_HISTORY 间隔存的快照", "回头改参数重跑"]
@@ -443,7 +449,7 @@ for i in range(nf):
           },
           {
             type: "p",
-            text: "对 VACF 做傅里叶变换得到振动态密度 vDOS，它近似红外谱：峰的位置对应振动频率，峰的相对高低近似强度。这条路的好处是不用做有限差分 Hessian，一条 MD 轨迹就够；代价是经典核动力学没有零点能，峰位与实验 IR 会差一截。"
+            text: "对 VACF 做傅里叶变换得到振动态密度 vDOS，可与红外谱峰位作定性对照：峰的位置对应振动频率，但 VACF 的峰强不是 IR 吸收强度；定量 IR 需总偶极矩或偶极导数的自相关。这条路的好处是不用做有限差分 Hessian，一条 MD 轨迹就够；代价是经典核动力学没有零点能，峰位与实验 IR 会差一截。"
           },
           {
             type: "code",
@@ -451,11 +457,11 @@ for i in range(nf):
             title: "两条路：TRAVIS 或现成脚本",
             text: `# 路一：TRAVIS，用速度轨迹直接出振动谱
 travis -p ../cp2k-vel-1.xyz
-# 回答 IR 谱 / 元素对 / 帧范围，输出一组 CSV，直接画
+# 从速度自相关计算振动态密度，不直接获取定量 IR 强度
 
 # 路二：郑奇靖的 vacf.py，末尾改成你要的元素对
 python vacf.py
-# 输出 pcf.png（RDF）、pdos.png（IR）、vacf.png（VACF）`
+# 输出 pcf.png（RDF）、pdos.png（振动态密度）、vacf.png（VACF）`
           },
           {
             type: "compare",
@@ -480,7 +486,7 @@ python vacf.py
             type: "callout",
             kind: "info",
             title: "峰位对不上是常态",
-            text: "vDOS 的峰位与实验 IR 差几十到上百 cm⁻¹ 很常见：经典核动力学没有零点能，谐振近似也不管非谐。要比峰位就统一乘一个经验标度因子，别逐个峰硬调——那样等于把误差拟合进参数里。300 K 水的红外计算与实验对比，讲义里有现成的图可以参照。"
+            text: "vDOS 与实验 IR 的峰位差可能来自泛函、采样、温度、核量子效应以及不同可观测量。AIMD 沿势能面传播，可包含非谐效应；不要在没有独立标定时用经验因子强行对齐峰位。IR 的计算方法见 [CP2K 官方红外练习](https://www.cp2k.org/exercises/2018_ethz_mmm/infrared_2018/index.html)。"
           },
           {
             type: "p",
@@ -529,19 +535,25 @@ np.savetxt('profile_H.dat', np.c_[0.5 * (e[1:] + e[:-1]), h])`
             rows: [
               ["体相区一条水平平台", "密度等于体相值", "与 1 g/cm³ 对应的高度比对"],
               ["界面处一段斜坡", "从液体密度衰减到零", "斜坡中点近似界面位置"],
-              ["紧贴表面的尖峰", "吸附层或第一水层", "峰到表面的距离就是吸附距离"],
-              ["峰与峰之间的谷", "分层结构，水的双层", "谷深说明层间交换快慢"]
+              ["紧贴表面的尖峰", "吸附层或第一水层", "峰位只表示最概然法向位置；原子吸附距离需按定义统计"],
+              ["峰与峰之间的谷", "分层结构，水的双层", "谷深描述静态分布；交换速率需驻留时间或跨层事件"]
             ]
+          },
+          {
+            type: "callout",
+            kind: "info",
+            title: "金属/碱性水界面的坐标基准",
+            text: "如 Ag(110)/KOH/CO₂，不能把原始 Cartesian z 或所有 O 原子直接当水层密度。逐帧确认 z 为表面法向并按最外层 Ag 参考平面对齐，处理周期边界，双界面分别取由金属指向液体的法向；按真实 O–H/C–O 连通性动态识别水、OH⁻ 与含碳物种。先剔除平衡段，再用帧数、面积与 bin 宽归一，并检查独立时间块的差异。"
           },
           {
             type: "callout",
             kind: "tip",
             title: "先丢掉预平衡",
-            text: "统计从第 500 帧之后开始，把升温与平衡那段丢掉再算。讲义在 Au-H₂O 与 Au-TiO₂ 的密度剖面里都是这么处理的。忘了丢，表面那层的峰会因为初始构型没松弛而偏高。"
+            text: "讲义示例从第 500 帧后统计，但这不是普适阈值。根据实际温度、能量、界面结构稳定区间决定舍弃时长，按时间分块报告不确定性。"
           },
           {
             type: "p",
-            text: "质心分布是同一类分析的另一半：`python masscenter-TiO2.py newpos.xyz` 把每帧的质心坐标写出来，看的是整块水膜有没有漂、有没有塌。它与密度剖面配合，一个看分布形状，一个看整体位置。"
+            text: "配套 `python masscenter-TiO2.py newpos.xyz Au` 输出选定元素各原子到该元素逐帧质心的距离（不是质心坐标或相对载体位移）；输入须先按周期边界正确展开。它能辅助判断团簇是否变形，不能测整体漂移。"
           }
         ]
       },
@@ -653,13 +665,15 @@ np.savetxt('profile_H.dat', np.c_[0.5 * (e[1:] + e[:-1]), h])`
       { t: "配位数", en: "coordination number", d: "把 g(r) 乘以球壳体积并积分到第一极小得到的原子数目，水在室温下 O–O 第一层约 4。" },
       { t: "均方位移", en: "mean squared displacement", d: "MSD(t)，原子相对参考帧位移平方的系综平均；AIMD 里要用多参考帧平均才干净。" },
       { t: "扩散系数", en: "diffusion coefficient", d: "D，三维里等于 MSD 长时间斜率除以 6，单位常用 cm²/s，1 Å²/ps = 1e-4 cm²/s。" },
-      { t: "速度自相关函数", en: "velocity autocorrelation function", d: "VACF，0 时刻与 t 时刻速度点乘的系综平均；做傅里叶变换得到振动态密度，近似红外谱。" },
+      { t: "速度自相关函数", en: "velocity autocorrelation function", d: "VACF，0 时刻与 t 时刻速度点乘的系综平均；做傅里叶变换得到振动态密度；不能替代偶极自相关得到的 IR 强度。" },
       { t: "密度剖面", en: "density profile", d: "沿某一方向（界面体系取 z）统计原子坐标的直方图，用来看液体在固体表面是否分层。" },
       { t: "周期性缠绕", en: "pbc wrap", d: "把越过盒子边界的分子贴回盒内的操作。RDF 需要它配合 pbc set，MSD 则不能先做。" }
     ],
     sources: [
       { t: "CP2K_INPUT / MOTION / PRINT / TRAJECTORY", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/MOTION/PRINT/TRAJECTORY.html" },
       { t: "CP2K_INPUT / MOTION / MD", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/MOTION/MD.html" },
+      { t: "NOSE / TIMECON", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/MOTION/MD/THERMOSTAT/NOSE.html" },
+      { t: "PRINT / CELL", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/MOTION/PRINT/CELL.html" },
       { t: "CP2K_INPUT / MOTION / MD / REFTRAJ", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/MOTION/MD/REFTRAJ.html" },
       { t: "Molecular dynamics", url: "https://manual.cp2k.org/trunk/methods/sampling/molecular_dynamics.html" }
     ]

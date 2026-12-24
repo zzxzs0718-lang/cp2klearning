@@ -4,64 +4,73 @@
 @author: Jin-Cheng Liu
 @file: masscenter
 @time: 2/19/2017 10:03 PM
+
+Maintenance: use the actual number of matching atoms in each frame.
+For one element, its centroid equals its center of mass. Output distances
+to this centroid, NOT center coordinates or distances to the TiO2 support.
+Coordinates must already be consistently unwrapped for a periodic cluster.
 """
 
-import sys, math, linecache, time
-import numpy as np
+import argparse
+import math
+import os
+import tempfile
 
 
-def atom_to_center_time():
-    with open(fileName,'r') as f:
-        lines = f.readlines()
-        print('total lines of colored file:',len(lines))
-    distance = []
-    for i in range(0, loop_N):
-        coord1_sum = [0, 0, 0]
-        count_Au = 0
-        for j in range(0, int(atomNum) + 2):
-            tmpl = lines[i * (int(atomNum) + 2) + j].split(' ')
-            while '' in tmpl:
-                tmpl.remove('')
-            if tmpl[0] == 'Au':
-                count_Au += 1
-                coord1_sum[0] += float(tmpl[1])
-                coord1_sum[1] += float(tmpl[2])
-                coord1_sum[2] += float(tmpl[3])
+def distances_to_centroid(filename, element, outfile):
+    frames = 0
+    expected_count = None
+    if os.path.exists(outfile) and os.path.samefile(filename, outfile):
+        raise ValueError("Output must not replace the input trajectory")
+    fd, temporary = tempfile.mkstemp(prefix=".centroid-", dir=os.path.dirname(os.path.abspath(outfile)))
+    try:
+        with os.fdopen(fd, "w") as out, open(filename, "r") as src:
+            while True:
+                line = src.readline()
+                if not line:
+                    break
+                frames += 1
+                count = int(line)
+                if count <= 0 or (expected_count is not None and count != expected_count):
+                    raise ValueError(f"Frame {frames}: invalid or changed atom count")
+                expected_count = count
+                if not src.readline():
+                    raise ValueError(f"Frame {frames}: missing XYZ comment")
+                points = []
+                for _ in range(count):
+                    fields = src.readline().split()
+                    if len(fields) != 4:
+                        raise ValueError(f"Frame {frames}: expected a complete XMOL atom record")
+                    xyz = list(map(float, fields[1:]))
+                    if not all(map(math.isfinite, xyz)):
+                        raise ValueError(f"Frame {frames}: non-finite coordinate")
+                    if fields[0] == element:
+                        points.append(xyz)
+                if not points:
+                    raise ValueError(f"Frame {frames}: no {element} atoms")
+                centroid = [sum(x) / len(points) for x in zip(*points)]
+                for point in points:
+                    out.write(f"{math.dist(point, centroid):.16g}\n")
+            if not frames:
+                raise ValueError("Empty trajectory")
+        os.replace(temporary, outfile)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return frames
 
-        coord_mass_center1 = list(map(lambda x: x/20, coord1_sum))
-        c1 = np.array(tuple(coord_mass_center1))
 
-        for j in range(0, int(atomNum) + 2):
-            tmpl = lines[i * (int(atomNum) + 2) + j].split(' ')
-            while '' in tmpl:
-                tmpl.remove('')
-            if tmpl[0] == 'Au':
-                c2 = np.array([float(tmpl[1]),float(tmpl[2]),float(tmpl[3])])
-                distance.append(str(np.linalg.norm(c1 - c2)))
-
-    # print(distance)
-    for i in distance:
-        print(i)
-    list2str = '\n'.join(distance)
-    open(outfile, 'w').write(list2str)
-    print('The distance between 2 cluster\'s mass center\
-     are written to distance.txt')
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trajectory", help="unwrapped Cartesian CP2K XMOL/XYZ")
+    parser.add_argument("element", nargs="?", default="Au")
+    args = parser.parse_args()
+    try:
+        frames = distances_to_centroid(args.trajectory, args.element, "distance.xyz")
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
+    print(f"{frames} frames; distances to the {args.element} centroid written to distance.xyz")
 
 
-print('#######  START  #######')
-#fileName = 'newpos-CeO2.xyz'       # input filename
-fileName = sys.argv[1]
-
-atomNum = (linecache.getline(fileName,1)).strip()
-print('total atom number:', atomNum)
-
-#count the iteration number
-with open(fileName,'r') as f:
-    lines = f.readlines()
-    print('total lines:',len(lines))
-
-loop_N = ( len(lines) // (int(atomNum)+2) )
-print('iteration number:',loop_N)
-
-outfile = "distance.xyz"
-atom_to_center_time()
+if __name__ == "__main__":
+    main()

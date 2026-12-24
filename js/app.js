@@ -735,25 +735,25 @@
     {
       f: "cp2k2gro.py",
       t: "轨迹转 GROMACS：cp2k2gro.py",
-      d: "把 cp2k-pos-1.xyz（可选速度 cp2k-vel-1.xyz、晶胞 cp2k-1.cell）转成 .gro，并顺手生成最小可用的 .mdp/.top。转换本身只做格式与单位换算（Å → nm），不做任何物理修正。",
+      d: "把 cp2k-pos-1.xyz（可选速度 cp2k-vel-1.xyz、晶胞 cp2k-1.cell）转成 .gro，并顺手生成最小可用的 .mdp/.top。转换要求普通 CP2K XMOL、同一 MD 步的坐标与晶胞（速度可选），默认单位 Å 与原子单位速度；仅转换格式及单位，不做物理修正。",
       c: "python cp2k2gro.py -x cp2k-pos-1.xyz -c cp2k-1.cell -f traj.gro -a",
-      n: "NVT 轨迹没有 cell 文件时，自己写一个三行的 CELL（A B C / α β γ），否则脚本会提示缺少晶格信息。-a 生成的 mdp/top 只够让 grompp 认出原子和质量，不能拿来直接跑 MD。",
+      n: "NVT 轨迹没有 cell 文件时，自己写两行数值的 CELL（A B C / α β γ，Å 与度），否则脚本会提示缺少晶格信息。-a 生成的 mdp/top 只够让 grompp 认出原子和质量，不能拿来直接跑 MD。旧输出不会自动删除；若晶胞未按 GRO 约定取向，须先一致旋转坐标与晶胞。",
       a: "许楠 / CP2K_scripts",
     },
     {
       f: "zdistr.py",
-      t: "界面距离随时间：zdistr.py",
-      d: "从扩展 XYZ 轨迹里，把某一元素所有原子的 z 坐标（或到参考原子的距离）按帧抽出来，写成 distance-<元素>.xyz，用来画水层/吸附层沿法向的分布随时间的变化。",
+      t: "法向坐标提取：zdistr.py",
+      d: "从普通 XMOL/XYZ 轨迹按帧抽取某一元素全部原子的 Cartesian z，写成 distance-<元素>.xyz；它不计算相对表面距离或密度。",
       c: "python zdistr.py cp2k-pos-1.xyz O",
-      n: "脚本按「原子数 + 2」推断帧长，只认标准扩展 XYZ；注释行里不要塞多余空行，否则帧会错位。",
+      n: "脚本逐帧检查标准 XMOL 的原子数、注释和坐标；不支持任意 EXTXYZ 属性顺序。先处理周期边界、平衡段与界面参考面，再作密度归一。",
       a: "Jin-Cheng Liu",
     },
     {
       f: "masscenter-TiO2.py",
-      t: "团簇漂移检查：masscenter-TiO2.py",
-      d: "逐帧计算 Au 原子相对 TiO2 质心的位移，输出时间序列。判断金属团簇在 AIMD 里有没有整体跑掉，比肉眼看轨迹可靠。",
+      t: "团簇内部距离检查：masscenter-TiO2.py",
+      d: "逐帧计算选定元素原子到同一元素质心的距离，默认 Au；输出 distance.xyz。它描述团簇内部形变，不是相对 TiO₂ 载体质心的位移，也不能判断整体漂移。",
       c: "python masscenter-TiO2.py cp2k-pos-1.xyz Au",
-      n: "脚本里元素名与原子数按 Au/TiO2 写死，换体系要改第 2、3 个参数与 `if tmpl[0] == 'Au'` 这一行。",
+      n: "可选第二个参数指定元素；计算使用实际匹配的原子数。输入必须事先正确解开周期边界。",
       a: "Jin-Cheng Liu",
     },
     {
@@ -785,8 +785,8 @@
   ];
   function scriptsHTML() {
     let h = pageHead("脚本与样本",
-      "课程包里真正用得上的四个脚本、四份真实输出，原样打包进站点——下载即用，离线可跑。");
-    h += '<div class="callout note"><div class="callout-t">出处与许可</div><div class="callout-b"><p>脚本来自「庚子计算 CP2K 课程」及其配套仓库（cp2k2gro.py 作者许楠，其余为 Jin-Cheng Liu），输出样本来自课程练习目录。这里只做整理与说明，版权归原作者；用于教学时请保留文件头注释。脚本按原样提供，运行前先读一遍参数与硬编码路径。</p></div></div>';
+      "课程包里真正用得上的四个脚本、四份真实输出，打包进站点——下载即用，离线可跑。");
+    h += '<div class="callout note"><div class="callout-t">出处与许可</div><div class="callout-b"><p>脚本来自「庚子计算 CP2K 课程」及其配套仓库（cp2k2gro.py 作者许楠，其余为 Jin-Cheng Liu），输出样本来自课程练习目录。保留原作者署名，并对轨迹解析与错误检查作维护；用于教学时请保留文件头注释。运行前先读参数、输入格式和适用范围。</p></div></div>';
     h += '<h2 class="sec-h">四个脚本</h2><div class="script-list">';
     SCRIPTS.forEach((s) => {
       h += '<div class="script-card"><h3>' + esc(s.t) + "</h3><p>" + esc(s.d) + "</p>" +

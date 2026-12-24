@@ -332,7 +332,7 @@ awk '$1 ~ /^[0-9]+$/ {
           },
           {
             type: "p",
-            text: "Nosé–Hoover 的虚拟质量 $Q$ 决定耦合强弱：$Q$ 越大，热浴与体系的能量交换越慢，耦合越弱。VASP 用 `SMASS` 间接控制 $Q$，CP2K 用 `TIMECON` 直接给时间尺度。CSVR 的 `TIMECON` 单位是 fs：50 表示快速把温度拉回目标，100 是稳健默认，200 以上适合平衡后的温和生产。",
+            text: "Nosé–Hoover 的虚拟质量 $Q$ 决定耦合强弱：$Q$ 越大，热浴与体系的能量交换越慢，耦合越弱。VASP 用 `SMASS` 间接控制 $Q$，CP2K 用 `TIMECON` 直接给时间尺度。CSVR 的 `TIMECON` 单位是 fs：50 表示快速把温度拉回目标，100、200 是可供试算的取值，而非程序默认；当前手册默认 1000 fs。生产参数需检查温度分布与相关函数。",
           },
           {
             type: "p",
@@ -641,6 +641,7 @@ for nblock in (1, 2, 5, 10, 20):
       { t: "Langevin Dynamics（局域热浴与热区）", url: "https://manual.cp2k.org/trunk/methods/sampling/langevin_dynamics.html" },
       { t: "Input Reference · MOTION/MD", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/MOTION/MD.html" },
       { t: "Input Reference · MOTION/MD/THERMOSTAT", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/MOTION/MD/THERMOSTAT.html" },
+      { t: "CSVR / TIMECON", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/MOTION/MD/THERMOSTAT/CSVR.html" },
       { t: "Input Reference · GLOBAL（RUN_TYPE）", url: "https://manual.cp2k.org/trunk/CP2K_INPUT/GLOBAL.html" },
     ],
   };

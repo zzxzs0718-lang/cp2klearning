@@ -1,6 +1,9 @@
 #!/usr/bin/python
 import os
 import math
+import re
+import shutil
+import tempfile
 import numpy as np
 from optparse import OptionParser
 
@@ -48,16 +51,6 @@ class CP2K2GRO(object):
             print("Velocity unit is Bohr/a.u. time")
             if not os.path.exists(self.velocity_):
                 raise SystemExit("Wrong! %s not found. -h for help." % (self.velocity_))
-            with open(self.velocity_,'r') as reader1, open(self.xyz,'r') as reader2:
-                line_num1 = 0
-                line_num2 = 0
-                for i in reader1:
-                    line_num1+=1
-                for i in reader2:
-                    line_num2+=1
-                if line_num1 != line_num2:
-                    raise SystemExit("Velocity output frequency may be not compatible with coordinates.")
-                    
         self._cell_fix = False
         
         if options.cell == None:
@@ -89,11 +82,8 @@ class CP2K2GRO(object):
         if options.gro_name == None:
             self.gro_name="system.gro"  
         else:
-            self.gro_name = options.gro_name.rstrip(".gro") + ".gro"
+            self.gro_name = options.gro_name if options.gro_name.lower().endswith(".gro") else options.gro_name + ".gro"
                         
-        if os.path.exists(self.gro_name):
-            os.remove(self.gro_name)
-
         if not options.mdp_top:
             self.mdp_top = False
         else:
@@ -135,10 +125,10 @@ class CP2K2GRO(object):
         tobe_writen+="[ bonds ]\n; i  j  func\n\n[ system ]\n; Name\nMymolecule0\n\n"
         tobe_writen+="[ molecules ]\n; Compound    #mols\nmolecule0    1\n"
         
-        with open(self.gro_name.rstrip(".gro") + ".top",'w') as writer:
+        with open(os.path.splitext(self.gro_name)[0] + ".top",'x') as writer:
             writer.write(tobe_writen)
             
-        with open(self.gro_name.rstrip(".gro") + ".mdp",'w') as writer:
+        with open(os.path.splitext(self.gro_name)[0] + ".mdp",'x') as writer:
           
             writer.write("; minim.mdp - used as input into grompp to generate em.tpr\n")
             writer.write("integrator  = steep     ; Algorithm (steep = steepest descent minimization)\n")
@@ -155,77 +145,99 @@ class CP2K2GRO(object):
             writer.write("rvdw            = 0.01       ; Short-range Van der Waals cut-off\n")
             writer.write("pbc             = xyz       ; Periodic Boundary Conditions (yes/no)\n\n")
 
-    def read_xyz(self):
-        with open(self.xyz,'r') as reader:
-            atom_numbers=int(reader.readline())
-            reader.seek(0)
-            while(reader.tell() < os.path.getsize(self.xyz)):
-                reader.readline()
-                info=reader.readline().split()
-                time=float(info[5].strip(","))
-                if not self._cell_fix:
-                    try:
-                        lattice_infos=self.cells[self.cells[:,1]==time].tolist()[0]
-                    except:
-                        raise SystemExit("Wrong!, time interval in cell is large than that in xyz files.")
-                    newlattice=[]
-                    newlattice.append(list(map(float,lattice_infos[2:5])))
-                    newlattice.append(list(map(float,lattice_infos[5:8])))
-                    newlattice.append(list(map(float,lattice_infos[8:11])))
-                else:
-                    newlattice = self.cells
-                atoms=[]
-                for i in range(atom_numbers):
-                    info=reader.readline().split()
-                    atom_label=info[0]
-                    atom_xyz=list(map(float,info[1:]))
-                    atoms.append((atom_label,atom_xyz))                
-                self.write_gro(self.gro_name, time, atoms, newlattice)
-                
+    @staticmethod
+    def iter_xyz(path):
+        """Read normal CP2K XMOL/XYZ, not arbitrary EXTXYZ property layouts."""
+        previous_step, previous_time, labels = None, None, None
+        with open(path, "r") as reader:
+            frame = 0
+            while True:
+                line = reader.readline()
+                if not line:
+                    break
+                frame += 1
+                try:
+                    count = int(line)
+                    if count <= 0:
+                        raise ValueError("atom count must be positive")
+                    comment = reader.readline()
+                    step_match = re.search(r"\bi\s*=\s*(\d+)", comment)
+                    time_match = re.search(r"\btime\s*=\s*([^,\s]+)", comment)
+                    if not step_match or not time_match:
+                        raise ValueError("missing CP2K step/time header")
+                    step = int(step_match.group(1))
+                    time = float(time_match.group(1))
+                    if not math.isfinite(time):
+                        raise ValueError("non-finite time")
+                    if previous_step is not None and (step <= previous_step or time <= previous_time):
+                        raise ValueError("duplicate or decreasing step/time; split or reconcile restart segments first")
+                    atoms = []
+                    for _ in range(count):
+                        fields = reader.readline().split()
+                        if len(fields) != 4:
+                            raise ValueError("truncated or non-XMOL atom record")
+                        xyz = list(map(float, fields[1:]))
+                        if not all(map(math.isfinite, xyz)):
+                            raise ValueError("non-finite coordinate/velocity")
+                        atoms.append((fields[0], xyz))
+                    actual = [a[0] for a in atoms]
+                    if labels is not None and actual != labels:
+                        raise ValueError("atom count or labels/order changed")
+                except ValueError as exc:
+                    raise SystemExit(f"{path}: frame {frame}: {exc}") from exc
+                labels = actual
+                previous_step, previous_time = step, time
+                yield step, time, atoms
+        if frame == 0:
+            raise SystemExit(f"{path}: empty trajectory")
+
+    def lattice_at(self, step, time):
+        if self._cell_fix:
+            lattice = np.asarray(self.cells)
+        else:
+            if step not in self.cells:
+                raise SystemExit(f"Missing cell record at MD step {step}; check print intervals.")
+            cell_time, lattice = self.cells[step]
+            # Printed time columns have finite precision. Step must match exactly.
+            if not math.isclose(cell_time, time, rel_tol=0.0, abs_tol=0.001):
+                raise SystemExit(f"Cell time disagrees with XYZ at MD step {step}.")
+        if (not np.isfinite(lattice).all() or np.any(np.diag(lattice) <= 0)
+                or not np.allclose(np.triu(lattice, 1), 0.0, rtol=0, atol=1e-8)):
+            raise SystemExit("Unsupported cell orientation or invalid lattice; GRO requires A parallel to x and B in xy. Rotate coordinates and cell together first.")
+        return lattice
+
+    def read_xyz(self, output):
+        for step, time, atoms in self.iter_xyz(self.xyz):
+            self.write_gro(output, time, atoms, self.lattice_at(step, time))
             self.atoms = atoms
 
-    def read_xyz_velocity(self):
-        with open(self.xyz,'r') as reader,open(self.velocity_,'r') as reader1:
-            atom_numbers=int(reader.readline())
-            reader.seek(0)
-            while(reader.tell() < os.path.getsize(self.xyz)):
-                reader.readline()
-                info=reader.readline().split()
-                time=float(info[5].strip(","))
-                if not self._cell_fix:
-                    try:
-                        lattice_infos=self.cells[self.cells[:,1]==time].tolist()[0]
-                    except:
-                        raise SystemExit("Wrong!, time interval in cell is large than that in xyz files.")
-                    newlattice=[]
-                    newlattice.append(list(map(float,lattice_infos[2:5])))
-                    newlattice.append(list(map(float,lattice_infos[5:8])))
-                    newlattice.append(list(map(float,lattice_infos[8:11])))
-                else:
-                    newlattice = self.cells
-                atoms=[]
-                for i in range(atom_numbers):
-                    info=reader.readline().split()
-                    atom_label=info[0]
-                    atom_xyz=list(map(float,info[1:]))
-                    atoms.append((atom_label,atom_xyz)) 
-                reader1.readline()
-                reader1.readline()
-                atoms_vel=[]
-                for i in range(atom_numbers):
-                    info=reader1.readline().split()
-                    atom_vel=list(map(lambda x: float(x)*2187.6912546085964 ,info[1:]))
-                    atoms_vel.append(atom_vel)                 
-                self.write_gro_vel(self.gro_name, time, atoms, newlattice,atoms_vel)
-                
+    def read_xyz_velocity(self, output):
+        from itertools import zip_longest
+        for pos, vel in zip_longest(self.iter_xyz(self.xyz), self.iter_xyz(self.velocity_)):
+            if pos is None or vel is None:
+                raise SystemExit("Coordinate and velocity frame counts differ.")
+            step, time, atoms = pos
+            vel_step, vel_time, vel_atoms = vel
+            if step != vel_step or not math.isclose(time, vel_time, rel_tol=0.0, abs_tol=0.001):
+                raise SystemExit(f"Coordinate and velocity steps/times differ at MD step {step}.")
+            if [a[0] for a in atoms] != [a[0] for a in vel_atoms]:
+                raise SystemExit(f"Coordinate and velocity atom labels/order differ at MD step {step}.")
+            atoms_vel = [[x * 2187.6912546085964 for x in a[1]] for a in vel_atoms]
+            self.write_gro_vel(output, time, atoms, self.lattice_at(step, time), atoms_vel)
             self.atoms = atoms
-            
+
     def read_cell(self):
-        cells=np.loadtxt(self.cell)
-        if len(cells.shape) == 1:
-            cells = cells[np.newaxis,:]
-        return cells
-    
+        cells = np.loadtxt(self.cell, ndmin=2)
+        if cells.shape[1] < 11 or not np.isfinite(cells).all():
+            raise SystemExit("Invalid CP2K .cell data.")
+        by_step = {}
+        for row in cells:
+            step = int(row[0])
+            if row[0] != step or step in by_step:
+                raise SystemExit("Invalid or duplicate MD step in .cell; reconcile restart segments first.")
+            by_step[step] = (row[1], row[2:11].reshape(3, 3))
+        return by_step
+
     @staticmethod
     def write_gro(gro_name, time, atoms, newlattice):
         with open(gro_name,'a+') as writer:
@@ -257,16 +269,49 @@ class CP2K2GRO(object):
                 return self.masses[index]
             index+=1
     
-    def convert_cp2k(self):       
-        if not self._cell_fix: 
-            self.cells = self.read_cell()
-        if self.velocity_:
-            self.read_xyz_velocity()
-        else:    
-            self.read_xyz()
+    def convert_cp2k(self):
+        # Do not remove a previous result or leave a plausible-looking partial GRO
+        # if one of the input trajectories is invalid.
+        outputs = [self.gro_name]
         if self.mdp_top:
-            self.write_mdp_top()
-            
+            outputs.extend(os.path.splitext(self.gro_name)[0] + ext for ext in (".top", ".mdp"))
+        for output in outputs:
+            if os.path.lexists(output):
+                raise SystemExit(f"Output already exists: {output}; choose a new filename.")
+        if not self._cell_fix:
+            self.cells = self.read_cell()
+        fd, temporary = tempfile.mkstemp(prefix=".cp2k2gro-", dir=os.path.dirname(os.path.abspath(self.gro_name)))
+        os.close(fd)
+        try:
+            if self.velocity_:
+                self.read_xyz_velocity(temporary)
+            else:
+                self.read_xyz(temporary)
+            if self.mdp_top:
+                for label, _ in self.atoms:
+                    if self.elementmass(label) is None:
+                        raise SystemExit(f"Unknown element mass for {label}; omit -a or use element labels.")
+            # Avoid overwriting an existing output (hard-link creation is exclusive).
+            try:
+                os.link(temporary, self.gro_name)
+            except FileExistsError:
+                raise SystemExit(f"Output already exists: {self.gro_name}")
+            except OSError:
+                # Some removable/network filesystems do not support hard links.
+                # Exclusive creation still protects existing results.
+                with open(temporary, "rb") as src:
+                    with open(self.gro_name, "xb") as dst:
+                        try:
+                            shutil.copyfileobj(src, dst)
+                        except BaseException:
+                            dst.close()
+                            os.unlink(self.gro_name)
+                            raise
+            if self.mdp_top:
+                self.write_mdp_top()
+        finally:
+            os.unlink(temporary)
+
 if __name__ == "__main__":
     parser = OptionParser()
     parser.add_option(

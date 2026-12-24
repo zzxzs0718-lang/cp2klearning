@@ -4,51 +4,70 @@
 @author: Jin-Cheng Liu
 @file: masscenter
 @time: 2/19/2017 10:03 PM
+
+Maintenance: stream complete standard XYZ frames and reject corrupt records.
+This extracts Cartesian z (normally Å), not surface-relative distance or density.
 """
 
-import sys, math, linecache, time
-import numpy as np
+import argparse
+import math
+import os
+import tempfile
 
 
-def atom_to_center_time():
-    with open(fileName,'r') as f:
-        lines = f.readlines()
-        print('total lines of colored file:',len(lines))
-    distance = []
-    for i in range(0, loop_N):
-        coord1_sum = [0, 0, 0]
-        count_Au = 0
-        for j in range(0, int(atomNum) + 2):
-            tmpl = lines[i * (int(atomNum) + 2) + j].split(' ')
-            while '' in tmpl:
-                tmpl.remove('')
-            if tmpl[0] == AtomName:
-                count_Au += 1
-                distance.append(str(tmpl[3]))
+def extract_z(filename, element, outfile):
+    frames = matches = 0
+    expected_count = None
+    # Preserve any prior result if the trajectory is incomplete.
+    if os.path.exists(outfile) and os.path.samefile(filename, outfile):
+        raise ValueError("Output must not replace the input trajectory")
+    fd, temporary = tempfile.mkstemp(prefix=".zdistr-", dir=os.path.dirname(os.path.abspath(outfile)))
+    try:
+        with os.fdopen(fd, "w") as out, open(filename, "r") as src:
+            while True:
+                line = src.readline()
+                if not line:
+                    break
+                frames += 1
+                count = int(line)
+                if count <= 0 or (expected_count is not None and count != expected_count):
+                    raise ValueError(f"Frame {frames}: invalid or changed atom count")
+                expected_count = count
+                if not src.readline():
+                    raise ValueError(f"Frame {frames}: missing XYZ comment")
+                for _ in range(count):
+                    fields = src.readline().split()
+                    if len(fields) != 4:
+                        raise ValueError(f"Frame {frames}: expected a complete XMOL atom record")
+                    xyz = list(map(float, fields[1:]))
+                    if not all(map(math.isfinite, xyz)):
+                        raise ValueError(f"Frame {frames}: non-finite coordinate")
+                    if fields[0] == element:
+                        out.write(f"{xyz[2]:.16g}\n")
+                        matches += 1
+            if not frames or not matches:
+                raise ValueError("Empty trajectory or no matching atoms")
+        os.replace(temporary, outfile)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return frames, matches
 
-    # print(distance)
 
-    list2str = ''.join(distance)
-    open(outfile, 'w').write(list2str)
-    print('The distance \
-     are written to distance.txt')
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trajectory", help="CP2K XMOL/XYZ (Cartesian coordinates in Å)")
+    parser.add_argument("element", help="exact atom label, e.g. O")
+    args = parser.parse_args()
+    if not args.element.isalnum():
+        parser.error("element must be an alphanumeric atom label")
+    outfile = f"distance-{args.element}.xyz"
+    try:
+        frames, matches = extract_z(args.trajectory, args.element, outfile)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
+    print(f"{frames} frames, {matches} z coordinates written to {outfile}")
 
 
-print('#######  START  #######')
-#fileName = 'newpos-CeO2.xyz'       # input filename
-fileName = sys.argv[1]
-AtomName = sys.argv[2]
-
-atomNum = (linecache.getline(fileName,1)).strip()
-print('total atom number:', atomNum)
-
-#count the iteration number
-with open(fileName,'r') as f:
-    lines = f.readlines()
-    print('total lines:',len(lines))
-
-loop_N = ( len(lines) // (int(atomNum)+2) )
-print('iteration number:',loop_N)
-
-outfile = "distance-" + AtomName + ".xyz"
-atom_to_center_time()
+if __name__ == "__main__":
+    main()

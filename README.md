@@ -74,7 +74,12 @@ python _build/build_data.py
 
 # 校验章节 schema、块类型、&END 配对、来源链接、禁用词
 node _build/check.js
+
+# 轨迹脚本合成回归测试（Python 3.8+，需要 numpy；不需要 CP2K 或 GROMACS）
+python -m unittest discover -s tests -v
 ```
+
+轨迹转换脚本要求普通 CP2K XMOL（默认 Å）和与同一 MD 步对应的晶胞；速度默认使用 CP2K 原子单位。它不会覆盖已有输出，发现重复步、截断、错位速度或不受支持的晶胞方向时停止。后两份坐标提取脚本不包含周期性展开或界面对齐，真实固液结构分析仍需自行处理 PBC 与物种。
 
 浏览器 QA 与截图（`_build/qa_all.js`、`qa_demos.js`、`probe_*.js`）用 puppeteer-core，需要本机 Chrome。
 
