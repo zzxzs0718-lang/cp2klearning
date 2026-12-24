@@ -222,19 +222,19 @@
         (done ? '<span class="nav-check" aria-label="已读">✓</span>' : '') + '</a>';
     };
     const done = countDone();
-    let h = '<div class="sidebar-intro"><span class="eyeline">学习空间</span><button id="nav-close" type="button" class="icon-button" aria-label="关闭课程导航">×</button></div>';
-    h += '<nav aria-label="课程与附录"><div class="nav-section nav-overview">' + link("", "学习路线", "⌂") + link("board", "学习看板", "▦") + '</div>';
-    h += '<div class="nav-progress"><div><span>学习进度</span><b>' + done + ' / ' + BOOK_TOTAL + '</b></div><progress aria-label="已阅读章节" max="' + BOOK_TOTAL + '" value="' + done + '"></progress><small>仅保存在本浏览器</small></div>';
-    h += '<div class="nav-label">课程章节 · ' + BOOK_TOTAL + '</div>';
+    let h = '<div class="sidebar-intro"><span class="eyeline">目录</span><button id="nav-close" type="button" class="icon-button" aria-label="关闭课程导航">×</button></div>';
+    h += '<nav aria-label="课程与附录"><div class="nav-section nav-overview">' + link("", "首页", "⌂") + link("board", "阅读进度", "▦") + '</div>';
+    h += '<div class="nav-progress"><div><span>已读章节</span><b>' + done + ' / ' + BOOK_TOTAL + '</b></div><progress aria-label="已阅读章节" max="' + BOOK_TOTAL + '" value="' + done + '"></progress><small>仅保存在本浏览器</small></div>';
+    h += '<div class="nav-label">章节 · ' + BOOK_TOTAL + '</div>';
     PART_GROUPS.forEach((g, i) => {
       const isCurrent = activePart === g.p;
       h += '<details class="nav-group" data-part="' + esc(g.p) + '"' + (isCurrent || opened.has(g.p) ? ' open' : '') + '><summary><span class="group-index">' + String(i + 1).padStart(2, "0") +
         '</span><span>' + esc(g.p) + '</span><span class="nav-chevron" aria-hidden="true">⌄</span></summary><div class="nav-chapters">' +
         g.list.map((c) => link(c.id, c.title, String(c.num).padStart(2, "0"), !!state.visited[c.id])).join("") + '</div></details>';
     });
-    h += '<div class="nav-label">附录与工具</div><div class="nav-section">' +
+    h += '<div class="nav-label">参考资料</div><div class="nav-section">' +
       APPENDIX_PAGES.map((p) => link(p.id, p.t, p.n)).join("") + link("about", "关于本站", "·") + '</div></nav>';
-    h += '<footer class="nav-footer">离线课程 · CP2K 官方手册对照</footer>';
+    h += '<footer class="nav-footer">资料来源：课程讲义、官方手册</footer>';
     const scroll = sidebar.scrollTop;
     sidebar.innerHTML = h;
     sidebar.scrollTop = scroll;
@@ -413,32 +413,31 @@
     const kws = (window.STATS && window.STATS.keywords) || 3402;
     const lastRead = CHAPTERS.filter((c) => state.visited[c.id]).sort((a,b) => state.visited[b.id] - state.visited[a.id])[0];
     const resume = lastRead || CHAPTERS[0];
-    const stageDescriptions = ["搭好环境，理解 AIMD", "读懂输入结构与数值控制", "泛函、SCF 与电子结构", "优化结构与振动计算", "分子动力学及自由能", "从轨迹与输出提取物理量", "真实案例与科研工作流"];
+    const topics = ["方法、原理、安装", "输入、基组赝势、GPW 网格", "泛函与 SCF", "优化与振动", "AIMD 与自由能", "轨迹、电子结构与光谱", "界面案例与计算流程"];
     const rows = PART_GROUPS.map((g, i) =>
-      '<section class="route-card"><div class="route-title"><span class="route-index">' + String(i + 1).padStart(2, "0") + '</span><h3>' + esc(g.p) + '</h3><span class="route-count">' + g.list.length +
-      ' 章</span></div><p>' + esc(stageDescriptions[i] || "") + '</p><div class="route-links">' +
-      g.list.map((c) => '<a href="#/' + c.id + '"><span>' + String(c.num).padStart(2, "0") + '</span><b>' + esc(c.title) + '</b><i aria-hidden="true">' + (state.visited[c.id] ? "✓" : "↗") + '</i></a>').join("") + '</div></section>'
+      '<section class="route-card"><div class="route-topic"><div class="route-title"><span class="route-index">' + String(i + 1).padStart(2, "0") + '</span><h3>' + esc(g.p) +
+      '</h3></div><p>' + esc(topics[i] || "") + '</p></div><div class="route-links">' +
+      g.list.map((c) => '<a href="#/' + c.id + '"><span>' + String(c.num).padStart(2, "0") + '</span><b>' + esc(c.title) + '</b>' +
+        (state.visited[c.id] ? '<i aria-label="已读">✓</i>' : '') + '</a>').join("") + '</div></section>'
     ).join("");
-    let h = '<article class="page-note home-page"><header class="home-hero"><p class="eyeline">计算化学 · 分子模拟 · AIMD</p>' +
-      '<h1>CP2K 学习手册</h1><p class="home-subtitle">从第一行输入文件，到科研计算</p>' +
-      '<p class="lede">按 ' + PART_GROUPS.length + ' 个模块系统学习 CP2K。每章有目标、输入实例、自测与官方手册链接，适合表面、水与电催化模拟。无需联网即可阅读课程与使用工具。</p>' +
-      '<div class="home-actions"><a class="primary-action" href="#/' + resume.id + '">' + (lastRead ? '继续阅读 · 第 ' + resume.num + ' 章' : '开始学习 · 第 1 章') + ' <span aria-hidden="true">→</span></a><a class="secondary-action" href="#/board">学习看板</a></div>' +
-      '<div class="home-meta">' + BOOK_TOTAL + ' 章 · ' + SECTION_COUNT + ' 节 · ' + CODE_COUNT + ' 段代码 · ' + done + ' 章已读</div></header>';
-    h += '<section class="home-section"><div class="section-heading"><div><p class="eyeline">课程目录</p><h2>循序渐进的学习路线</h2></div><a href="#/board">查看进度 →</a></div><div class="home-route">' + rows + '</div></section>';
-    h += '<section class="home-section"><div class="section-heading"><div><p class="eyeline">随手可用</p><h2>科研工具与参考</h2></div></div><div class="home-tools">' +
-      '<a href="#/tools/inputbuilder"><b>输入生成器</b><small>选体系与方法，生成输入</small></a>' +
+    let h = '<article class="page-note home-page"><header class="home-hero">' +
+      '<h1>CP2K 学习手册</h1>' +
+      '<p class="lede">这份手册按实际计算顺序整理，从准备输入到运行、检查结果与后处理。案例以周期性体系为主，包括金属表面、水和电催化界面。每章附输入示例、自测及官方手册链接，可以离线阅读。</p>' +
+      '<div class="home-actions"><a class="primary-action" href="#/' + resume.id + '">' + (lastRead ? '继续读第 ' + resume.num + ' 章' : '从第 1 章开始') + ' <span aria-hidden="true">→</span></a>' +
+      '<span class="home-action-divider" aria-hidden="true"></span><a class="secondary-action" href="#/board">已读 ' + done + ' / ' + BOOK_TOTAL + ' 章</a></div></header>';
+    h += '<section class="home-section"><div class="section-heading"><h2>目录</h2><span>' + BOOK_TOTAL + ' 章</span></div><div class="home-route">' + rows + '</div></section>';
+    h += '<section class="home-section"><div class="section-heading"><h2>常用工具</h2></div><div class="home-tools">' +
+      '<a href="#/tools/inputbuilder"><b>输入生成器</b><small>分子、泛函、基组与任务类型</small></a>' +
       '<a href="#/tools/grid"><b>CUTOFF 网格</b><small>多层网格与格点分配</small></a>' +
-      '<a href="#/tools/scf"><b>SCF 收敛</b><small>DIIS、混合与 OT 的残差曲线</small></a>' +
-      '<a href="#/reference"><b>关键词速查</b><small>' + kws + ' 条关键词与默认值</small></a>' +
-      '<a href="#/scripts"><b>脚本与样本</b><small>后处理脚本与真实输出</small></a>' +
-      '<a href="#/map"><b>手册地图</b><small>' + pages + ' 页官方索引</small></a></div></section>';
-    h += '<section class="home-section"><div class="section-heading"><div><p class="eyeline">快速开始</p><h2>跑通第一个计算</h2></div></div><div class="goals"><h2>开始之前，先确认三件事</h2><ul>' +
-      '<li>你有 Linux 环境（Windows 走 WSL）和可用的 <code>cp2k.psmp</code>；没有就先看第 3 章。</li>' +
-      '<li>课程练习以周期性体系（表面、液体、晶体）为主，孤立分子同样适用。</li>' +
-      '<li>按「输入 → 运行 → 读输出 → 改参数」的节奏练习，而不是先背关键词。</li></ul></div>' +
-      '<p>将下方输入存为 <code>h2o.inp</code>，运行 <code>cp2k.psmp -i h2o.inp -o h2o.out</code>，然后在输出里搜 <code>ENERGY|</code>。第 4 章逐层拆解各行输入。</p>' +
+      '<a href="#/tools/scf"><b>SCF 收敛</b><small>DIIS、混合与 OT</small></a>' +
+      '<a href="#/reference"><b>关键词速查</b><small>' + kws + ' 条关键词及默认值</small></a>' +
+      '<a href="#/scripts"><b>脚本与样本</b><small>后处理脚本、真实输出</small></a>' +
+      '<a href="#/map"><b>手册地图</b><small>' + pages + ' 页官方手册索引</small></a></div></section>';
+    h += '<section class="home-section"><div class="section-heading"><h2>第一个单点能计算</h2></div>' +
+      '<p>先准备 Linux 环境和可用的 <code>cp2k.psmp</code>（Windows 可用 WSL；安装见第 3 章）。下面是一个水分子的输入示例；先读懂输出，再尝试修改参数。</p>' +
+      '<p>将输入另存为 <code>h2o.inp</code>，执行 <code>cp2k.psmp -i h2o.inp -o h2o.out</code>，在输出中查找 <code>ENERGY|</code>。输入结构见第 4 章。</p>' +
       '<div class="code"><div class="code-head"><span class="lang">cp2k</span><span class="code-title">h2o.inp</span><button class="copy-btn" type="button">复制</button></div><pre><code>' + hlCp2k(heroCode()) + '</code></pre></div></section>';
-    h += '<p class="home-footer">内容来自课程讲义与 CP2K 官方手册 · 学习进度仅保存在当前浏览器</p></article>';
+    h += '<p class="home-footer">资料来源：课程讲义与 CP2K 官方手册。<a href="#/about">来源与使用说明</a>。阅读进度仅保存在当前浏览器。</p></article>';
     return h;
   }
 
@@ -459,7 +458,7 @@
       return '<section class="bcol" data-part="' + esc(g.p) + '"><header class="bcol-h"><span>' + esc(g.p) + "</span><em>" + d + "/" + g.list.length + "</em></header>" +
         '<div class="bcards">' + g.list.map(bcard).join("") + "</div></section>";
     }).join("");
-    return pageHead("学习看板", "按 " + PART_GROUPS.length + " 个模块整理 " + BOOK_TOTAL + " 章课程：点章节直接阅读，也可按已读、未读筛选。") +
+    return pageHead("阅读进度", "当前浏览器的阅读记录。可按已读、未读筛选。") +
       '<div class="board-bar"><div class="board-stat"><b>' + done + "</b><span>/ " + CHAPTERS.length + " 章已读</span></div>" +
       '<div class="board-progress"><i style="width:' + Math.round((done / Math.max(1, CHAPTERS.length)) * 100) + '%"></i></div>' +
       '<div class="board-filter" id="board-filter"><button class="on" data-f="all" type="button">全部</button>' +
@@ -495,7 +494,7 @@
   }
 
   function referenceHTML() {
-    return pageHead("CP2K 关键词速查", "官方手册 Input Reference 的全量关键词，带类型、默认值与说明。共 " + ((window.STATS && window.STATS.keywords) || "数千") + " 条，输入即筛选。") +
+    return pageHead("CP2K 关键词速查", "官方手册 Input Reference 的关键词、类型、默认值和说明。共 " + ((window.STATS && window.STATS.keywords) || "数千") + " 条，输入即筛选。") +
       '<div class="toolbar"><input type="search" id="refq" placeholder="输入关键词，如 CUTOFF、EPS_SCF、MD、BASIS_SET…" autocomplete="off">' +
       '<select id="refpage"><option value="">全部章节</option></select>' +
       '<span class="count" id="refcount"></span></div><div class="ref-results" id="refres"></div>';
@@ -554,7 +553,7 @@
   }
 
   function mapHTML() {
-    return pageHead("手册地图", "CP2K 官方手册（trunk）全部 " + ((window.STATS && window.STATS.pages) || 3093) + " 个页面，按章节归类。点标题直达官网原文——本站内容也都能在这里找到出处。") +
+    return pageHead("手册地图", "CP2K 官方手册（trunk）全部 " + ((window.STATS && window.STATS.pages) || 3093) + " 个页面，按章节归类，点击标题查看原文。") +
       '<div class="toolbar"><input type="search" id="mapq" placeholder="筛选页面标题或路径…" autocomplete="off"><span class="count" id="mapcount"></span></div><div id="mapbox"></div>';
   }
 
@@ -700,7 +699,7 @@
     { id: "units", t: "单位换算器", d: "Hartree、eV、kcal/mol、cm⁻¹、Bohr、Å、fs 一键互换。" },
   ];
   function toolsHTML() {
-    let h = pageHead("工具箱", "五个纯前端小工具，帮你在写输入、调参数、对单位时少踩坑。全部离线运行。");
+    let h = pageHead("工具箱", "输入生成、网格、SCF、MD 与单位换算的五个离线演示。");
     h += '<div class="tool-grid">';
     TOOLS.forEach((t) => {
       h += '<div class="tool-card"><h3>' + esc(t.t) + "</h3><p>" + esc(t.d) + "</p>";
@@ -766,7 +765,7 @@
   ];
   function scriptsHTML() {
     let h = pageHead("脚本与样本",
-      "课程包里真正用得上的四个脚本、四份真实输出，打包进站点——下载即用，离线可跑。");
+      "课程配套的四个后处理脚本与四份原始输出，可下载到本地。");
     h += '<div class="callout note"><div class="callout-t">出处与许可</div><div class="callout-b"><p>脚本来自「庚子计算 CP2K 课程」及其配套仓库（cp2k2gro.py 作者许楠，其余为 Jin-Cheng Liu），输出样本来自课程练习目录。保留原作者署名，并对轨迹解析与错误检查作维护；用于教学时请保留文件头注释。运行前先读参数、输入格式和适用范围。</p></div></div>';
     h += '<h2 class="sec-h">四个脚本</h2><div class="script-list">';
     SCRIPTS.forEach((s) => {
@@ -919,7 +918,7 @@
     let c = null;
     if (!r.path) {
       view.innerHTML = homeHTML();
-      document.title = "CP2K 学习手册 · 从第一行输入到科研计算";
+      document.title = "CP2K 学习手册";
     } else if (r.path === "reference") {
       view.innerHTML = pn(referenceHTML());
       document.title = "关键词速查 · CP2K 学习手册";
@@ -947,7 +946,7 @@
       view.innerHTML = pn(boardHTML());
       const pnEl = view.firstElementChild;
       if (pnEl) pnEl.classList.add("page-wide");
-      document.title = "学习看板 · CP2K 学习手册";
+      document.title = "阅读进度 · CP2K 学习手册";
       initBoard();
     } else if (r.path === "about") {
       view.innerHTML = pn(pageHead("关于本站", "内容来源、演示说明与离线用法。") +
@@ -969,7 +968,7 @@
     }
     const folder = folderForRoute(r);
     renderSidebar();
-    const label = c ? c.title : (!r.path ? "学习路线" : r.path === "board" ? "学习看板" : (APPENDIX_PAGES.find((p) => p.id === r.path) || {}).t || "学习手册");
+    const label = c ? c.title : (!r.path ? "首页" : r.path === "board" ? "阅读进度" : (APPENDIX_PAGES.find((p) => p.id === r.path) || {}).t || "学习手册");
     $("#doc-title").textContent = label;
     $("#doc-crumb").textContent = folder + (c ? " · 第 " + c.num + " 章" : "");
     $("#toc-btn").hidden = !c;
