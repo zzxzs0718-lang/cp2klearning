@@ -201,7 +201,7 @@
             });
             cctx.stroke();
           };
-          plot("t", "#2f9e8f");
+          plot("t", "#6192de");
           let ebar = st.hist.reduce((a, p) => a + p.e, 0) / n;
           const shift = 0.5; // 把总能量平移进可视区
           cctx.strokeStyle = "rgba(120,120,220,.65)";
@@ -214,7 +214,7 @@
           });
           cctx.stroke();
         }
-        cctx.fillStyle = "#2f9e8f"; cctx.fillRect(padL, h - 12, 10, 3); cctx.fillStyle = "rgba(127,127,127,.8)"; cctx.fillText("瞬时温度", padL + 14, h - 8);
+        cctx.fillStyle = "#6192de"; cctx.fillRect(padL, h - 12, 10, 3); cctx.fillStyle = "rgba(127,127,127,.8)"; cctx.fillText("瞬时温度", padL + 14, h - 8);
         cctx.fillStyle = "rgba(120,120,220,.8)"; cctx.fillRect(padL + 76, h - 12, 10, 3); cctx.fillStyle = "rgba(127,127,127,.8)"; cctx.fillText("总能量（去均值 ×3）", padL + 90, h - 8);
       }
 
