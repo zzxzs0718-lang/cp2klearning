@@ -21,7 +21,7 @@
 ## 打开就用
 
 - **双击 `index.html`**。不需要服务器、不需要联网，也不加载任何 CDN 字体或脚本；`file://` 下功能完整。
-- 推荐 Chrome / Edge / Firefox。左侧目录、右侧本章目录；`Ctrl K`（macOS `Cmd K`）全站搜索；顶栏可切深浅色与打印。
+- 推荐 Chrome / Edge / Firefox。桌面左侧模块课程树与大屏右侧本章目录；窄屏通过顶栏菜单和目录按钮展开。首页列出全部章节与继续阅读；`Ctrl K`（macOS `Cmd K`）全站搜索；顶栏可切深浅色与打印。
 - 阅读进度、主题偏好存在浏览器本地，换设备不会同步。
 
 ## 课程路线
@@ -42,7 +42,8 @@
 ```
 cp2k-learn/
 ├─ index.html              入口（加载顺序：data → content → demos → app）
-├─ css/style.css           浅色/深色、响应式、打印
+├─ css/style.css           内容和交互组件基础样式
+├─ css/learning.css        学习空间布局、响应式、深浅色与打印
 ├─ js/
 │  ├─ app.js               路由、渲染、目录、搜索、进度、测验、演示挂载
 │  ├─ content/chNN.js      17 章内容，window.CONTENT["chNN"]
@@ -81,7 +82,7 @@ python -m unittest discover -s tests -v
 
 轨迹转换脚本要求普通 CP2K XMOL（默认 Å）和与同一 MD 步对应的晶胞；速度默认使用 CP2K 原子单位。它不会覆盖已有输出，发现重复步、截断、错位速度或不受支持的晶胞方向时停止。后两份坐标提取脚本不包含周期性展开或界面对齐，真实固液结构分析仍需自行处理 PBC 与物种。
 
-浏览器 QA 与截图（`_build/qa_all.js`、`qa_demos.js`、`probe_*.js`）用 puppeteer-core，需要本机 Chrome。
+浏览器回归测试（`python _build/ui_smoke.py`）需要 Playwright 与 Chromium，可用 `--browser /path/to/chrome` 指定浏览器，`--screenshots /path/to/output` 保存预览。它通过离线 index.html 检查桌面与 390px 移动端、17 章及 135 段代码、搜索、章节深链接、自测、进度、5 个交互演示、主题和整页横向溢出。
 
 ## 内容约定
 

@@ -11,7 +11,7 @@
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]);
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-  const BUILD = "20261129";
+  const BUILD = "20261225";
   const CHAPTERS = Object.values(window.CONTENT || {}).sort((a, b) => a.num - b.num);
   const PARTS = ["起步", "输入与体系", "电子结构", "结构与振动", "动力学与自由能", "后处理", "实战"];
   const store = {
@@ -25,9 +25,7 @@
     visited: store.get("cp2k.visited", {}),
     quiz: store.get("cp2k.quiz", {}),
     route: { path: "", anchor: "" },
-    folder: "start",
-    editorPinned: true,
-    manual: null,
+    manual: window.MANUAL || null,
     keywords: null,
     kwLoading: false,
   };
@@ -88,12 +86,17 @@
 
   /* ---------------- 代码高亮 ---------------- */
   function hlValues(rest) {
-    const parts = rest.split(/(#.*$)/);
-    let code = esc(parts[0]);
-    code = code.replace(/\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b/g, '<span class="tok-num">$1</span>');
-    code = code.replace(/(&quot;[^&]*?&quot;)/g, '<span class="tok-str">$1</span>');
-    if (parts[1]) code += '<span class="tok-com">' + esc(parts[1]) + "</span>";
-    return code;
+    // Tokenize source text BEFORE escaping; styling digits inside "&#39;"
+    // corrupts both the displayed quotes and copied scientific input.
+    const tokens = /#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?(?![\w.])/g;
+    let out = "", last = 0, match;
+    while ((match = tokens.exec(rest)) !== null) {
+      const token = match[0];
+      const kind = token[0] === "#" ? "com" : token[0] === '"' || token[0] === "'" ? "str" : "num";
+      out += esc(rest.slice(last, match.index)) + '<span class="tok-' + kind + '">' + esc(token) + "</span>";
+      last = match.index + token.length;
+    }
+    return out + esc(rest.slice(last));
   }
 
   function hlCp2k(src) {
@@ -200,72 +203,58 @@
     { id: "scripts", n: "F", t: "脚本与样本", d: "课程配套脚本与四份真实输出" },
   ];
   const BOOK_TOTAL = CHAPTERS.length || 15;
-  const FOLDER_ICON = '<svg class="fi" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l1.6 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5z" fill="currentColor"/></svg>';
-
   function folderForRoute(r) {
-    if (!r.path || r.path === "board") return "start";
+    if (!r.path || r.path === "board") return "课程";
     if (CHAPTER_BY_ID.has(r.path)) return CHAPTER_BY_ID.get(r.path).part;
-    return "appendix";
+    return "资料";
   }
 
   function renderSidebar() {
-    let h = '<div class="side-brand"><span class="mark">CP</span><span><b>CP2K 学习手册</b><small>本地笔记本 · 离线可用</small></span></div>';
-    h += '<div class="side-label">笔记本</div><div class="side-group">';
-    h += '<button class="folder" data-folder="start" type="button">' + FOLDER_ICON + '<span class="fname">学习路线</span><span class="fcount">2</span></button></div>';
-    h += '<div class="side-label">课程</div><div class="side-group">';
-    PART_GROUPS.forEach((g) => {
-      h += '<button class="folder" data-folder="' + esc(g.p) + '" type="button">' + FOLDER_ICON +
-        '<span class="fname">' + esc(g.p) + '</span><span class="fcount">' + g.list.length + "</span></button>";
-    });
-    h += "</div>";
-    h += '<div class="side-label">资料</div><div class="side-group">' +
-      '<button class="folder" data-folder="appendix" type="button">' + FOLDER_ICON + '<span class="fname">附录与工具</span><span class="fcount">' + APPENDIX_PAGES.length + "</span></button></div>";
+    const sidebar = $("#sidebar");
+    const r = state.route;
+    const activePart = CHAPTER_BY_ID.get(r.path)?.part;
+    const opened = new Set($$("details.nav-group[open]", sidebar).map((el) => el.dataset.part));
+    if (!opened.size && !activePart) opened.add(PART_GROUPS[0]?.p);
+    const link = (id, title, num, done = false) => {
+      const active = r.path === id;
+      return '<a class="course-link' + (active ? ' active' : '') + (done ? ' done' : '') + '" href="#/' + esc(id) + '"' +
+        (active ? ' aria-current="page"' : '') + '><span class="nav-num">' + esc(num) + '</span><span class="nav-title">' + esc(title) + '</span>' +
+        (done ? '<span class="nav-check" aria-label="已读">✓</span>' : '') + '</a>';
+    };
     const done = countDone();
-    h += '<div class="side-foot"><div class="side-progress"><div class="sp-top"><span>学习进度</span><span>' + done + " / " + BOOK_TOTAL +
-      '</span></div><div class="bar"><i style="width:' + Math.round((done / BOOK_TOTAL) * 100) + '%"></i></div></div>' +
-      '<div class="privacy">内容来自课程讲义与 CP2K 官方手册，全部保存在本机。</div></div>';
-    $("#sidebar").innerHTML = h;
-  }
-
-  function markSidebar() {
-    const f = state.folder;
-    $$("#sidebar .folder").forEach((b) => b.classList.toggle("on", b.dataset.folder === f));
-  }
-
-  function noteRow(o) {
-    return '<a class="note-row' + (o.on ? " on" : "") + '" href="' + o.href + '">' +
-      '<div class="nr-top"><span class="nr-title">' + esc(o.title) + "</span>" + (o.done ? '<span class="nr-done">●</span>' : "") + "</div>" +
-      '<div class="nr-meta">' + o.meta.map((m) => "<span>" + esc(m) + "</span>").join("") + "</div>" +
-      '<div class="nr-snip">' + esc(o.snip || "") + "</div></a>";
-  }
-
-  function renderNotesList(r) {
-    const f = state.folder;
-    let title = "学习路线", rows = "";
-    if (f === "start") {
-      rows = noteRow({ title: "学习路线 · 开始使用", href: "#/", on: !r.path, meta: ["置顶", BOOK_TOTAL + " 章", "约 20 小时"], snip: "从第一条输入文件，到发表级工作流：" + BOOK_TOTAL + " 章、" + SECTION_COUNT + " 节的完整路线。" }) +
-        noteRow({ title: "学习看板", href: "#/board", on: r.path === "board", meta: [BOOK_TOTAL + " 章", "进度"], snip: "按部分摊开全部章节：已读、未读一眼看到，点卡片直接读。" });
-    } else if (f === "appendix") {
-      title = "附录与工具";
-      rows = APPENDIX_PAGES.map((p) => noteRow({
-        title: p.t, href: "#/" + p.id, on: r.path === p.id,
-        meta: ["附录 " + p.n, "资料"], snip: p.d,
-      })).join("");
-    } else {
-      title = f;
-      const g = PART_GROUPS.find((x) => x.p === f);
-      rows = (g ? g.list : []).map((c) => noteRow({
-        title: c.title, href: "#/" + c.id, on: r.path === c.id, done: !!state.visited[c.id],
-        meta: ["第 " + String(c.num).padStart(2, "0") + " 章", (c.sections || []).length + " 节", "约 " + (c.hours || 1) + " 小时"],
-        snip: (c.subtitle || c.intro || "").replace(/\*\*/g, ""),
-      })).join("");
+    let h = '<div class="sidebar-intro"><span class="eyeline">学习空间</span><button id="nav-close" type="button" class="icon-button" aria-label="关闭课程导航">×</button></div>';
+    h += '<nav aria-label="课程与附录"><div class="nav-section nav-overview">' + link("", "学习路线", "⌂") + link("board", "学习看板", "▦") + '</div>';
+    h += '<div class="nav-progress"><div><span>学习进度</span><b>' + done + ' / ' + BOOK_TOTAL + '</b></div><progress aria-label="已阅读章节" max="' + BOOK_TOTAL + '" value="' + done + '"></progress><small>仅保存在本浏览器</small></div>';
+    h += '<div class="nav-label">课程章节 · ' + BOOK_TOTAL + '</div>';
+    PART_GROUPS.forEach((g, i) => {
+      const isCurrent = activePart === g.p;
+      h += '<details class="nav-group" data-part="' + esc(g.p) + '"' + (isCurrent || opened.has(g.p) ? ' open' : '') + '><summary><span class="group-index">' + String(i + 1).padStart(2, "0") +
+        '</span><span>' + esc(g.p) + '</span><span class="nav-chevron" aria-hidden="true">⌄</span></summary><div class="nav-chapters">' +
+        g.list.map((c) => link(c.id, c.title, String(c.num).padStart(2, "0"), !!state.visited[c.id])).join("") + '</div></details>';
+    });
+    h += '<div class="nav-label">附录与工具</div><div class="nav-section">' +
+      APPENDIX_PAGES.map((p) => link(p.id, p.t, p.n)).join("") + link("about", "关于本站", "·") + '</div></nav>';
+    h += '<footer class="nav-footer">离线课程 · CP2K 官方手册对照</footer>';
+    const scroll = sidebar.scrollTop;
+    sidebar.innerHTML = h;
+    sidebar.scrollTop = scroll;
+    const current = $(".course-link.active", sidebar);
+    if (current && (current.offsetTop < sidebar.scrollTop || current.offsetTop > sidebar.scrollTop + sidebar.clientHeight - 40)) {
+      sidebar.scrollTop = Math.max(0, current.offsetTop - 120);
     }
-    const count = f === "start" ? 2 : f === "appendix" ? APPENDIX_PAGES.length : (PART_GROUPS.find((x) => x.p === f) || { list: [] }).list.length;
-    $("#notelist").innerHTML = '<div class="list-head"><div class="list-title"><h2>' + esc(title) + '</h2><span class="n">' + count + ' 篇</span></div>' +
-      '<button class="list-search" id="list-search" type="button"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>搜索所有笔记</span></button></div>' +
-      '<div class="note-rows">' + (rows || '<div class="list-empty">这个文件夹还没有笔记。</div>') + "</div>";
-    const ls = $("#list-search");
-    if (ls) ls.addEventListener("click", openSearch);
+  }
+
+  let tocObserver = null;
+  function setDrawer(kind, open, restore = false) {
+    const key = kind === "nav" ? "nav-open" : "toc-open";
+    if (open && kind === "nav") setDrawer("toc", false);
+    if (open && kind === "toc") setDrawer("nav", false);
+    document.body.classList.toggle(key, open);
+    const button = $(kind === "nav" ? "#menu-btn" : "#toc-btn");
+    if (button) {
+      button.setAttribute("aria-expanded", String(open));
+      if (restore) button.focus();
+    }
   }
 
   /* ---------------- 章节视图 ---------------- */
@@ -275,7 +264,6 @@
     const sections = c.sections || [];
     let h = '<article class="chapter">';
     h += '<header class="chapter-head"><div class="part">' + esc(c.part) + " · 第 " + c.num + " 章</div>" +
-      '<div class="chapter-num-bg">' + String(c.num).padStart(2, "0") + "</div>" +
       "<h1>" + esc(c.title) + "</h1><p class=\"sub\">" + fmt(c.subtitle || "") + "</p>" +
       '<div class="chapter-meta"><span>约 ' + (c.hours || 1) + " 小时</span><span>" + sections.length + " 节</span>" +
       "<span>" + esc(c.level || "入门") + "</span></div></header>";
@@ -310,7 +298,7 @@
     h += prev ? '<a href="#/' + prev.id + '"><div class="dir">← 上一章</div><div class="ttl">' + esc(prev.title) + "</div></a>" : "<span></span>";
     h += next ? '<a class="next" href="#/' + next.id + '"><div class="dir">下一章 →</div><div class="ttl">' + esc(next.title) + "</div></a>" : "<span></span>";
     h += "</nav></div>";
-    h += '<aside class="toc"><h2>本章目录</h2>' + sections.map((s) =>
+    h += '<aside class="toc" id="chapter-toc" aria-label="本章目录"><div class="toc-title"><h2>本章目录</h2><button class="icon-button toc-close" type="button" id="toc-close" aria-label="关闭本章目录">×</button></div>' + sections.map((s) =>
       '<a href="#/' + c.id + "/" + s.id.replace(/\./g, "-") + '" data-toc="' + esc(s.id) + '">' + esc(s.id) + " " + esc(s.title) + "</a>").join("") + "</aside>";
     h += "</div></article>";
     return h;
@@ -319,19 +307,18 @@
   function initChapter(c) {
     state.visited[c.id] = Date.now();
     store.set("cp2k.visited", state.visited);
-    renderSidebar();
     // TOC 高亮
     const links = $$(".toc a");
     const secs = $$(".sec");
     if ("IntersectionObserver" in window && secs.length) {
-      const io = new IntersectionObserver((entries) => {
+      tocObserver = new IntersectionObserver((entries) => {
         entries.forEach((e) => {
           if (e.isIntersecting) {
             links.forEach((l) => l.classList.toggle("on", l.dataset.toc === e.target.dataset.sec));
           }
         });
       }, { rootMargin: "-90px 0px -70% 0px", threshold: 0 });
-      secs.forEach((s) => io.observe(s));
+      secs.forEach((s) => tocObserver.observe(s));
     }
     // 测验
     const qEls = $$(".q");
@@ -424,42 +411,34 @@
     const done = countDone();
     const pages = (window.STATS && window.STATS.pages) || 3093;
     const kws = (window.STATS && window.STATS.keywords) || 3402;
-    const heroSource = hlCp2k(heroCode());
-    const rows = PART_GROUPS.map((g, i) => {
-      const first = g.list[0], last = g.list[g.list.length - 1];
-      return '<a class="route-row" href="#/' + first.id + '"><span class="rr-i">' + (i + 1) + '</span>' +
-        '<span class="rr-t">' + esc(g.p) + '</span><span class="rr-s">' + g.list.length + ' 章 · ' + first.num + "–" + last.num + "</span></a>";
-    }).join("");
-
-    let h = '<article class="page-note">';
-    h += '<div class="home-hero"><div class="kicker">AIMD 与 CP2K 讲义 · 官方手册逐条对照 · 全部离线</div>' +
-      "<h1>从第一行输入文件，到跑得动的科研计算</h1>" +
-      '<p class="lede">' + CHAPTERS.length + " 章中文课程，按 " + PART_GROUPS.length + " 个文件夹组织成一本备忘录：每章给目标、给可运行输入、给自测，参数与默认值都能回到官方手册原页。" +
-      "适合第一次用 CP2K 做表面/水/电催化模拟的人，也适合把 AIMD 从入门推到发表级工作流。</p>" +
-      '<div class="home-stats"><span><b>' + CHAPTERS.length + '</b>章</span><span><b>' + SECTION_COUNT + '</b>节</span><span><b>' + CODE_COUNT + '</b>段代码</span><span><b>' + kws + '</b>关键词</span><span><b>' + pages + '</b>页手册索引</span></div>';
-    h += "</div>";
-
-    h += '<div class="goals"><h2>开始之前，先确认三件事</h2><ul>' +
-      "<li>你有一台能跑 Linux 的机器（Windows 走 WSL），并且装好了 <code>cp2k.psmp</code>；没有就先看第 3 章。</li>" +
-      "<li>你想算的是周期性体系（表面、液体、晶体）——这是课程练习的主线；孤立分子同样适用。</li>" +
-      "<li>你愿意按「输入 → 运行 → 读输出 → 改参数」的节奏走，而不是先背完所有关键词。</li></ul></div>";
-
-    h += '<h3 style="margin-top:26px">' + PART_GROUPS.length + ' 段路线</h3><div class="home-route">' + rows + "</div>";
-
-    h += '<h3>5 分钟跑通第一个计算</h3><p>已经有可用的 <code>cp2k.psmp</code> 时，把右边的输入存成 <code>h2o.inp</code>，运行 <code>cp2k.psmp -i h2o.inp -o h2o.out</code>，然后在输出里搜 <code>ENERGY|</code>。每一行在做什么，第 4 章逐层拆开。</p>';
-    h += '<div class="code"><div class="code-head"><span class="lang">cp2k</span><span class="code-title">h2o.inp — 第一个 CP2K 计算</span><button class="copy-btn" type="button">复制</button></div><pre><code>' + heroSource + "</code></pre></div>";
-
-    h += '<h3>随手可用</h3><div class="home-tools">' +
-      '<a href="#/tools/inputbuilder">输入生成器<small>选体系与方法，实时生成合法输入</small></a>' +
-      '<a href="#/tools/grid">CUTOFF 网格<small>看多层网格怎么分配格点</small></a>' +
-      '<a href="#/tools/scf">SCF 收敛<small>DIIS、混合与 OT 的残差曲线</small></a>' +
-      '<a href="#/reference">关键词速查<small>' + kws + ' 条，含类型与默认值</small></a>' +
-      '<a href="#/scripts">脚本与样本<small>4 个后处理脚本 + 4 份真实输出</small></a>' +
-      '<a href="#/map">手册地图<small>' + pages + ' 页按方法分组</small></a></div>';
-
-    h += '<p style="margin-top:26px;color:var(--ink-3);font-size:12.5px">已读 ' + done + " / " + BOOK_TOTAL +
-      " 章。进度只记在这台机器的浏览器里；换设备不会同步。</p>";
-    h += "</article>";
+    const lastRead = CHAPTERS.filter((c) => state.visited[c.id]).sort((a,b) => state.visited[b.id] - state.visited[a.id])[0];
+    const resume = lastRead || CHAPTERS[0];
+    const stageDescriptions = ["搭好环境，理解 AIMD", "读懂输入结构与数值控制", "泛函、SCF 与电子结构", "优化结构与振动计算", "分子动力学及自由能", "从轨迹与输出提取物理量", "真实案例与科研工作流"];
+    const rows = PART_GROUPS.map((g, i) =>
+      '<section class="route-card"><div class="route-title"><span class="route-index">' + String(i + 1).padStart(2, "0") + '</span><h3>' + esc(g.p) + '</h3><span class="route-count">' + g.list.length +
+      ' 章</span></div><p>' + esc(stageDescriptions[i] || "") + '</p><div class="route-links">' +
+      g.list.map((c) => '<a href="#/' + c.id + '"><span>' + String(c.num).padStart(2, "0") + '</span><b>' + esc(c.title) + '</b><i aria-hidden="true">' + (state.visited[c.id] ? "✓" : "↗") + '</i></a>').join("") + '</div></section>'
+    ).join("");
+    let h = '<article class="page-note home-page"><header class="home-hero"><p class="eyeline">计算化学 · 分子模拟 · AIMD</p>' +
+      '<h1>CP2K 学习手册</h1><p class="home-subtitle">从第一行输入文件，到科研计算</p>' +
+      '<p class="lede">按 ' + PART_GROUPS.length + ' 个模块系统学习 CP2K。每章有目标、输入实例、自测与官方手册链接，适合表面、水与电催化模拟。无需联网即可阅读课程与使用工具。</p>' +
+      '<div class="home-actions"><a class="primary-action" href="#/' + resume.id + '">' + (lastRead ? '继续阅读 · 第 ' + resume.num + ' 章' : '开始学习 · 第 1 章') + ' <span aria-hidden="true">→</span></a><a class="secondary-action" href="#/board">学习看板</a></div>' +
+      '<div class="home-meta">' + BOOK_TOTAL + ' 章 · ' + SECTION_COUNT + ' 节 · ' + CODE_COUNT + ' 段代码 · ' + done + ' 章已读</div></header>';
+    h += '<section class="home-section"><div class="section-heading"><div><p class="eyeline">课程目录</p><h2>循序渐进的学习路线</h2></div><a href="#/board">查看进度 →</a></div><div class="home-route">' + rows + '</div></section>';
+    h += '<section class="home-section"><div class="section-heading"><div><p class="eyeline">随手可用</p><h2>科研工具与参考</h2></div></div><div class="home-tools">' +
+      '<a href="#/tools/inputbuilder"><b>输入生成器</b><small>选体系与方法，生成输入</small></a>' +
+      '<a href="#/tools/grid"><b>CUTOFF 网格</b><small>多层网格与格点分配</small></a>' +
+      '<a href="#/tools/scf"><b>SCF 收敛</b><small>DIIS、混合与 OT 的残差曲线</small></a>' +
+      '<a href="#/reference"><b>关键词速查</b><small>' + kws + ' 条关键词与默认值</small></a>' +
+      '<a href="#/scripts"><b>脚本与样本</b><small>后处理脚本与真实输出</small></a>' +
+      '<a href="#/map"><b>手册地图</b><small>' + pages + ' 页官方索引</small></a></div></section>';
+    h += '<section class="home-section"><div class="section-heading"><div><p class="eyeline">快速开始</p><h2>跑通第一个计算</h2></div></div><div class="goals"><h2>开始之前，先确认三件事</h2><ul>' +
+      '<li>你有 Linux 环境（Windows 走 WSL）和可用的 <code>cp2k.psmp</code>；没有就先看第 3 章。</li>' +
+      '<li>课程练习以周期性体系（表面、液体、晶体）为主，孤立分子同样适用。</li>' +
+      '<li>按「输入 → 运行 → 读输出 → 改参数」的节奏练习，而不是先背关键词。</li></ul></div>' +
+      '<p>将下方输入存为 <code>h2o.inp</code>，运行 <code>cp2k.psmp -i h2o.inp -o h2o.out</code>，然后在输出里搜 <code>ENERGY|</code>。第 4 章逐层拆解各行输入。</p>' +
+      '<div class="code"><div class="code-head"><span class="lang">cp2k</span><span class="code-title">h2o.inp</span><button class="copy-btn" type="button">复制</button></div><pre><code>' + hlCp2k(heroCode()) + '</code></pre></div></section>';
+    h += '<p class="home-footer">内容来自课程讲义与 CP2K 官方手册 · 学习进度仅保存在当前浏览器</p></article>';
     return h;
   }
 
@@ -480,7 +459,7 @@
       return '<section class="bcol" data-part="' + esc(g.p) + '"><header class="bcol-h"><span>' + esc(g.p) + "</span><em>" + d + "/" + g.list.length + "</em></header>" +
         '<div class="bcards">' + g.list.map(bcard).join("") + "</div></section>";
     }).join("");
-    return pageHead("学习看板", "把 " + BOOK_TOTAL + " 章摊成 " + PART_GROUPS.length + " 列：哪章读过、哪章还没动，一眼看到。点卡片直接读，右上角可按状态筛。") +
+    return pageHead("学习看板", "按 " + PART_GROUPS.length + " 个模块整理 " + BOOK_TOTAL + " 章课程：点章节直接阅读，也可按已读、未读筛选。") +
       '<div class="board-bar"><div class="board-stat"><b>' + done + "</b><span>/ " + CHAPTERS.length + " 章已读</span></div>" +
       '<div class="board-progress"><i style="width:' + Math.round((done / Math.max(1, CHAPTERS.length)) * 100) + '%"></i></div>' +
       '<div class="board-filter" id="board-filter"><button class="on" data-f="all" type="button">全部</button>' +
@@ -525,6 +504,7 @@
   function initReference() {
     const q = $("#refq"), sel = $("#refpage"), box = $("#refres"), cnt = $("#refcount");
     if (!q) return;
+    q.value = new URLSearchParams(state.route.query || "").get("q") || "";
     const ensure = () => {
       const data = state.keywords || (Array.isArray(window.KEYWORDS) ? window.KEYWORDS : null);
       if (data && data.length) { state.keywords = data; fill(); return; }
@@ -534,6 +514,7 @@
     let shown = 120;
     let items = [];
     function fill() {
+      if (!q.isConnected) return;
       const all = state.keywords || [];
       items = all.map((k) => ({
         k,
@@ -841,6 +822,8 @@
   function openSearch() {
     const ov = $("#search-overlay");
     if (!ov) return;
+    setDrawer("nav", false);
+    setDrawer("toc", false);
     ov.classList.add("open");
     const inp = $("#search-input");
     inp.value = "";
@@ -849,7 +832,7 @@
     if (!state.keywords) loadKeywords(() => { searchIndex = null; if (inp) renderSearch(inp.value); });
     if (!state.manual) loadScript("js/data/manual.js", () => { state.manual = window.MANUAL || []; searchIndex = null; });
   }
-  function closeSearch() { const ov = $("#search-overlay"); if (ov) ov.classList.remove("open"); }
+  function closeSearch(restore = false) { const ov = $("#search-overlay"); if (ov) ov.classList.remove("open"); if (restore) $("#search-btn")?.focus(); }
 
   let searchSel = 0, searchHits = [];
   function renderSearch(q) {
@@ -862,6 +845,7 @@
         ["ch03", "第一个计算：水的单点能"], ["reference", "关键词速查"], ["map", "手册地图"], ["units", "单位换算"], ["tools", "工具箱"],
       ].map((x) => '<a class="sr" href="#/' + x[0] + '"><span class="sr-t">' + x[1] + '</span><span class="sr-k">↵</span></a>').join("");
       searchHits = [];
+      searchSel = 0;
       return;
     }
     const hits = idx.filter((x) => x.hay.includes(term));
@@ -921,14 +905,15 @@
   /* ---------------- 路由 ---------------- */
   function parseHash() {
     const h = (location.hash || "").replace(/^#\/?/, "");
-    const parts = h.split("/");
     const queryAt = h.indexOf("?");
+    const parts = (queryAt < 0 ? h : h.slice(0, queryAt)).split("/");
     return { path: parts[0] || "", anchor: parts[1] || "", query: queryAt < 0 ? "" : h.slice(queryAt + 1) };
   }
 
   function render() {
     const r = parseHash();
     state.route = r;
+    if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
     const view = $("#view");
     view.innerHTML = "";
     let c = null;
@@ -983,17 +968,14 @@
       }
     }
     const folder = folderForRoute(r);
-    state.folder = folder;
-    markSidebar();
-    renderNotesList(r);
+    renderSidebar();
     const label = c ? c.title : (!r.path ? "学习路线" : r.path === "board" ? "学习看板" : (APPENDIX_PAGES.find((p) => p.id === r.path) || {}).t || "学习手册");
-    const dt = $("#doc-title"); if (dt) dt.textContent = label;
-    const crumb = $("#doc-crumb");
-    if (crumb) crumb.textContent = !r.path ? "CP2K · " + BOOK_TOTAL + " 章" :
-      (folder === "appendix" ? "资料" : folder === "start" ? (r.path === "board" ? "笔记本 · 学习看板" : "笔记本") : folder + (c ? " · 第 " + c.num + " 章" : ""));
-    document.body.classList.toggle("show-editor", !!r.path && state.editorPinned);
-    document.body.classList.remove("toc-open", "nav-open");
-    // 滚动
+    $("#doc-title").textContent = label;
+    $("#doc-crumb").textContent = folder + (c ? " · 第 " + c.num + " 章" : "");
+    $("#toc-btn").hidden = !c;
+    setDrawer("toc", false);
+    setDrawer("nav", false);
+    closeSearch();
     if (r.anchor) {
       requestAnimationFrame(() => {
         const el = document.getElementById(r.anchor);
@@ -1003,19 +985,6 @@
     } else {
       window.scrollTo(0, 0);
     }
-    closeSearch();
-    document.body.classList.remove("nav-open");
-    if (window.hljs) { /* noop */ }
-  }
-
-  let topnavLinks = null;
-  function syncTopnav() {
-    const p = state.route.path;
-    if (!topnavLinks) topnavLinks = $$(".topnav a");
-    topnavLinks.forEach((a) => {
-      const href = a.getAttribute("href").replace("#/", "");
-      a.classList.toggle("on", href === p || (href === "" && !p));
-    });
   }
 
   function mountAllDemos() {
@@ -1036,37 +1005,42 @@
       state.theme = t;
       document.documentElement.setAttribute("data-theme", t);
       const btn = $("#theme-btn");
-      if (btn) btn.textContent = t === "dark" ? "☀︎" : "☾";
+      if (btn) { btn.textContent = t === "dark" ? "☀︎" : "☾"; btn.setAttribute("aria-pressed", String(t === "dark")); }
       store.set("cp2k.theme", t);
     };
     applyTheme(state.theme);
     document.addEventListener("click", (e) => {
-      const action = e.target.closest && e.target.closest("#theme-btn,#print-btn,#menu-btn,.copy-btn,#search-btn,#search-close,#toc-btn,#back-list,#back-btn,#fwd-btn,.folder,.note-row");
+      const action = e.target.closest && e.target.closest("#theme-btn,#print-btn,#menu-btn,#nav-close,#nav-backdrop,.copy-btn,#search-btn,#search-close,#toc-btn,#toc-close,.course-link,.toc a,.skip,#search-results .sr");
       if (!action) return;
       if (action.id === "theme-btn") applyTheme(state.theme === "dark" ? "light" : "dark");
       else if (action.id === "print-btn") window.print();
-      else if (action.id === "menu-btn") document.body.classList.toggle("nav-open");
+      else if (action.id === "menu-btn") {
+        const open = !document.body.classList.contains("nav-open");
+        setDrawer("nav", open, !open);
+        if (open) $("#nav-close")?.focus();
+      }
+      else if (action.id === "nav-close" || action.id === "nav-backdrop") setDrawer("nav", false, true);
+      else if (action.id === "search-btn") { e.preventDefault(); openSearch(); }
+      else if (action.id === "search-close") closeSearch(true);
+      else if (action.id === "toc-btn") {
+        const open = !document.body.classList.contains("toc-open");
+        setDrawer("toc", open, !open);
+        if (open) $("#toc-close")?.focus();
+      }
+      else if (action.id === "toc-close") setDrawer("toc", false, true);
+      else if (action.classList.contains("course-link")) setDrawer("nav", false);
+      else if (action.closest(".toc")) setDrawer("toc", false);
+      else if (action.closest("#search-results")) closeSearch();
+      else if (action.classList.contains("skip")) { e.preventDefault(); $("#view").focus(); }
       else if (action.classList.contains("copy-btn")) {
         const btn = action;
-        const pre = btn.closest(".code").querySelector("pre");
+        const pre = btn.closest(".code")?.querySelector("pre");
+        if (!pre) return;
         const text = pre.textContent;
         const done = () => { btn.textContent = "已复制"; btn.classList.add("ok"); setTimeout(() => { btn.textContent = "复制"; btn.classList.remove("ok"); }, 1600); };
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
         else fallbackCopy(text, done);
-      } else if (action.id === "search-btn") { e.preventDefault(); openSearch(); }
-      else if (action.id === "search-close") closeSearch();
-      else if (action.id === "toc-btn") { e.preventDefault(); document.body.classList.toggle("toc-open"); }
-      else if (action.id === "back-list") { state.editorPinned = false; document.body.classList.remove("show-editor"); }
-      else if (action.id === "back-btn") history.back();
-      else if (action.id === "fwd-btn") history.forward();
-      else if (action.classList.contains("folder")) {
-        const f = action.dataset.folder;
-        state.editorPinned = window.innerWidth > 920;
-        if (f === "start") location.hash = "#/";
-        else if (f === "appendix") location.hash = "#/reference";
-        else { const g = PART_GROUPS.find((x) => x.p === f); if (g && g.list[0]) location.hash = "#/" + g.list[0].id; else { state.folder = f; markSidebar(); renderNotesList(state.route); } }
       }
-      else if (action.classList.contains("note-row")) { state.editorPinned = true; document.body.classList.add("show-editor"); }
     });
     function fallbackCopy(text, cb) {
       const ta = document.createElement("textarea");
@@ -1078,21 +1052,34 @@
 
     // 键盘
     const searchOverlay = $("#search-overlay");
+    searchOverlay?.addEventListener("click", (e) => { if (e.target === searchOverlay) closeSearch(true); });
     document.addEventListener("click", (e) => {
       if (!document.body.classList.contains("toc-open")) return;
       if (e.target.closest(".toc") || e.target.closest("#toc-btn")) return;
-      document.body.classList.remove("toc-open");
+      setDrawer("toc", false);
     });
 
     document.addEventListener("keydown", (e) => {
       const open = searchOverlay && searchOverlay.classList.contains("open");
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open ? closeSearch() : openSearch(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open ? closeSearch(true) : openSearch(); return; }
       if (e.key === "/" && !open && !/input|textarea|select/i.test((e.target.tagName || ""))) { e.preventDefault(); openSearch(); return; }
+      if (e.key === "Escape") {
+        if (open) closeSearch(true);
+        else if (document.body.classList.contains("toc-open")) setDrawer("toc", false, true);
+        else if (document.body.classList.contains("nav-open")) setDrawer("nav", false, true);
+        return;
+      }
       if (!open) return;
-      if (e.key === "Escape") { closeSearch(); document.body.classList.remove("toc-open", "nav-open"); }
+      if (e.key === "Tab") {
+        const actions = $$('#search-overlay input, #search-overlay button, #search-results a');
+        const first = actions[0], last = actions[actions.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+      }
       if (e.key === "ArrowDown") { e.preventDefault(); moveSearch(1); }
       if (e.key === "ArrowUp") { e.preventDefault(); moveSearch(-1); }
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && e.target.id === "search-input") {
+        e.preventDefault();
         const sel = $("#search-results .sr.sel") || $("#search-results .sr");
         if (sel) { const href = sel.getAttribute("href"); closeSearch(); if (sel.target === "_blank") { window.open(href, "_blank"); } else { location.hash = href; } }
       }
@@ -1106,81 +1093,8 @@
 
   /* ---------------- 启动 ---------------- */
 
-  /* ---------------- 三栏宽度拖拽 ---------------- */
-  function initLayout() {
-    const shell = document.querySelector(".shell");
-    if (!shell) return;
-    const rootEl = document.documentElement;
-    const gutters = Array.from(document.querySelectorAll(".gutter"));
-    if (!gutters.length) return;
-    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-    const widths = () => {
-      const cs = getComputedStyle(rootEl);
-      return {
-        side: parseFloat(cs.getPropertyValue("--sidebar-w")) || 232,
-        list: parseFloat(cs.getPropertyValue("--list-w")) || 318,
-      };
-    };
-    const apply = (side, list, persist) => {
-      rootEl.style.setProperty("--sidebar-w", Math.round(side) + "px");
-      rootEl.style.setProperty("--list-w", Math.round(list) + "px");
-      if (persist) store.set("cp2k.layout", { side: Math.round(side), list: Math.round(list) });
-    };
-    const saved = store.get("cp2k.layout", null);
-    if (saved && saved.side && saved.list) {
-      const total = window.innerWidth - 10;
-      let side = clamp(saved.side, 180, 380);
-      let list = clamp(saved.list, 240, 560);
-      if (total - side - list < 420) list = Math.max(240, total - side - 420);
-      apply(side, list, false);
-    }
-    let drag = null;
-    gutters.forEach((g) => {
-      g.addEventListener("pointerdown", (e) => {
-        if (matchMedia("(max-width: 920px)").matches) return;
-        const w = widths();
-        drag = { g, x: e.clientX, side: w.side, list: w.list, which: g.dataset.g };
-        try { g.setPointerCapture(e.pointerId); } catch (err) {}
-        document.body.classList.add("resizing");
-        e.preventDefault();
-      });
-      g.addEventListener("pointermove", (e) => {
-        if (!drag || drag.g !== g) return;
-        const dx = e.clientX - drag.x;
-        let side = drag.side, list = drag.list;
-        if (drag.which === "side") side = clamp(drag.side + dx, 180, 380);
-        else list = clamp(drag.list + dx, 240, 560);
-        const total = window.innerWidth - 10;
-        if (total - side - list < 420) {
-          if (drag.which === "side") side = Math.max(180, total - list - 420);
-          else list = Math.max(240, total - side - 420);
-        }
-        apply(side, list, false);
-      });
-      const end = () => {
-        if (!drag) return;
-        drag = null;
-        document.body.classList.remove("resizing");
-        const w = widths();
-        store.set("cp2k.layout", w);
-      };
-      g.addEventListener("pointerup", end);
-      g.addEventListener("pointercancel", end);
-      g.addEventListener("dblclick", () => apply(232, 318, true));
-      g.addEventListener("keydown", (e) => {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        e.preventDefault();
-        const w = widths(), d = e.key === "ArrowLeft" ? -8 : 8;
-        if (g.dataset.g === "side") apply(clamp(w.side + d, 180, 380), w.list, true);
-        else apply(w.side, clamp(w.list + d, 240, 560), true);
-      });
-    });
-  }
-
   function boot() {
-    renderSidebar();
     initEvents();
-    initLayout();
     if (!location.hash) history.replaceState(null, "", "#/");
     render();
   }
